@@ -66,7 +66,7 @@ img.av{display:block;object-fit:cover;background:#1f2b4a}.av{flex:none}
 @media(max-width:500px){.top .av{width:60px;height:60px}.chart{gap:6px}}
 </style>
 <style>
-.p3{display:flex;gap:10px;align-items:flex-end;justify-content:space-around;padding-top:64px;min-height:380px}
+.pod3{display:flex;gap:10px;align-items:flex-end;justify-content:space-around;padding-top:64px;min-height:380px}
 .pc{flex:1;max-width:200px;min-width:0;display:flex;flex-direction:column;align-items:center}
 .pch{position:relative;display:flex;flex-direction:column;align-items:center;transform-origin:50% 100%;margin-bottom:-3px;z-index:2}
 .pch img{display:block;width:min(100%,104px);height:auto;border-radius:16px;border:2px solid #ffffff30;box-shadow:0 10px 24px #0008}
@@ -317,7 +317,7 @@ const CH={"fc-pulinho":"data:image/webp;base64,UklGRh4rAABXRUJQVlA4IBIrAACQlgCdA
 function pod3(){const r=rank(LB.m||null,LB.by),k=LB.by,ORD=['fc-pulinho','fc-petro','fc-paigordao'],
 it=[...ORD.map(u=>r.find(x=>x.p.u==u)).filter(Boolean),...r.filter(x=>!ORD.includes(x.p.u))],vs=it.map(x=>x[k]),mx=Math.max(...vs),mn=Math.min(...vs),top=Math.max(1,mx),
 val=x=>k=='sec'?Math.round(x.sec/60)+' min':x[k];
-return`<div class=card><h2>Pódio animado</h2><div class=p3>${it.map(x=>{const v=x[k],m=mx>mn&&v==mx?'win':mx>mn&&v==mn?'sad':'idle',px=30+v/top*130,
+return`<div class=card><h2>Pódio animado</h2><div class=pod3>${it.map(x=>{const v=x[k],m=mx>mn&&v==mx?'win':mx>mn&&v==mn?'sad':'idle',px=30+v/top*130,
 fx=m=='win'?'<span class=fx>🎉</span><span class=fx>✨</span><span class=fx>🎊</span><span class=fx>⭐</span>':m=='sad'?'<span class=cloud>🌧️</span><span class=fx>💧</span><span class=fx>💧</span><span class=fx>💧</span>':'';
 return`<div class="pc ${m}${(x.p.u=='fc-pulinho'&&m=='idle'||(x.p.u=='fc-petro'||x.p.u=='fc-paigordao')&&(m=='idle'||x.pos==2))?' spr':''}"><div class=pch>${m=='win'?'<span class=pcrown>'+crown+'</span>':''}${fx}${(x.p.u=='fc-pulinho'&&m=='idle'||(x.p.u=='fc-petro'||x.p.u=='fc-paigordao')&&(m=='idle'||x.pos==2))?`<div class=tile role=img aria-label="${h(x.p.name)}"><div class="sprite${x.p.u=='fc-petro'?' petro':x.p.u=='fc-paigordao'?' pai':''}"></div></div>`:(CH[x.p.u]?`<img src="${CH[x.p.u]}" alt="${h(x.p.name)}">`:avH(x.p))}</div><div class=pbar style="height:${px}px">${val(x)}</div><div class=nm>${h(x.p.name)}</div></div>`}).join('')}</div></div>`}
 const lb3=V.lb;V.lb=()=>lb3().replace('<div class=card><h2>Gráfico</h2>',pod3()+'<div class=card><h2>Gráfico</h2>');
@@ -370,21 +370,23 @@ if(Object.keys(N).some(k=>k!=pid&&N[k]==nm))throw'Este nome do Strava pertence a
 const who=db.P.find(p=>p.id==pid).name;
 if(!confirm(`Adicionar para ${who}?\n${r.name}\n${new Date(r.start).toLocaleString('pt-BR')}\n${r.type}, ${r.km} km, ${Math.round(r.sec/60)} min, ${r.kcal??'?'} cal`)){say('');return}
 const x=finalize({id:'A'+Date.now().toString(36),pid,prov:'strava',pa:'',type:r.type,start:r.start,act:r.sec,ela:null,mov:r.sec,dist:r.km*1000,kcal:r.kcal,file:'captura de tela',shot:hash,raw:{captura:f.name,nome:r.name}},db.A,db.s.tol);
-if(x.status=='VERIFIED'){x.status='NEEDS REVIEW';x.why='Captura de tela: outro participante precisa conferir'}
+if(!TEST&&x.status=='VERIFIED'){x.status='NEEDS REVIEW';x.why='Captura de tela: outro participante precisa conferir'}
 if(x.status!='DUPLICATE'){N[pid]=nm;db.me=db.me||pid}
-db.A.push(x);SHOT='Registrado. Situação: '+(ST[x.status]||x.status)+(x.why?' ('+x.why+')':'')+'. Envie a captura no grupo para conferirem.';upd();
+db.A.push(x);const dd=db.A.filter(a=>a.pid==pid&&a.status=='VERIFIED'&&ymd(a.start)==ymd(x.start)),pts=dayPts(dd.reduce((t,a)=>t+a.act,0),dd.reduce((t,a)=>t+(a.kcal||0),0));SHOT=TEST&&x.status=='VERIFIED'?'Registrado no teste. Pontos desse dia: '+pts+'.':'Registrado. Situação: '+(ST[x.status]||x.status)+(x.why?' ('+x.why+')':'')+'. Envie a captura no grupo para conferirem.';upd();
 }catch(e){say(typeof e=='string'?e:'Não foi possível ler a imagem. Tente de novo.')}}
 const ap0=approve;approve=id=>{const a=db.A.find(x=>x.id==id);if(!TEST&&a.shot&&a.pid==db.me){alert('Você não pode aprovar a sua própria captura.');return}ap0(id)};
 const pl0=payload;payload=pid=>{const o=pl0(pid);o.A.forEach(r=>{const a=db.A.find(x=>x.id==r[0]);r[12]=a&&a.shot?1:0});return o};
 const mg0=merge;merge=d=>{const s=new Set();d.A.forEach(r=>{if(r[12]){s.add(r[0]);r[11]=0}});const out=mg0(d);db.A.forEach(a=>{if(s.has(a.id)){a.shot=a.shot||1;if(a.status=='VERIFIED'&&!a.ap){a.status='NEEDS REVIEW';a.why='Captura de tela: conferir com o autor'}}});return out};
-V.imp=()=>{const p=db.P.find(x=>x.id==(db.me||IM.pid));return`<h1>Adicionar treino</h1><div class=card><h2>Captura de tela do Strava</h2><p>Participante: <b>${h(p?.name)}</b></p><p class=mut>Tela inteira, sem cortes nem edição, com o Strava em inglês.</p><label class=b style="display:inline-block;cursor:pointer">Enviar captura<input type=file accept="image/png,image/jpeg" hidden onchange="readShot(this.files[0])"></label><p id=shotmsg role=status>${h(SHOT)}</p></div>`};
+V.imp=()=>{const p=db.P.find(x=>x.id==(db.me||IM.pid));return`<h1>Adicionar treino</h1><div class=card><h2>Captura de tela do Strava</h2><p>Participante: <b>${h(p?.name)}</b></p><p class=mut>Tela inteira, sem cortes nem edição, com o Strava em inglês.</p><label class=b style="display:inline-block;background:var(--o);padding:11px 16px;border-radius:12px;font-weight:700;margin:0;cursor:pointer">Enviar captura<input type=file accept="image/png,image/jpeg" hidden onchange="readShot(this.files[0])"></label><p id=shotmsg role=status>${h(SHOT)}</p></div>`};
 window.readShot=readShot;
 })();
 </script><script>
 /* desafio único: período fixo, sem tela de configurações */
 (()=>{const i=NAV.findIndex(n=>n[0]=='set');if(i>=0)NAV.splice(i,1);
-const g=go;go=v=>{Object.assign(db.s,TEST?{start:'2020-01-01',end:'2027-01-29',cfg:1}:{start:'2027-01-30',end:'2027-10-31',cfg:1});g(v=='set'?'dash':v);
-$('#app').insertAdjacentHTML('afterbegin',`<div class=card style="border:2px solid ${TEST?'#ffc53d':'#ff6b2c'}"><b>${TEST?'Modo teste: os pontos são simulados e não valem na competição':'Competição: 30/01/2027 a 31/10/2027'}</b>${TEST?'<p class=mut>Para somar pontos de uma captura, aprove o treino em Atividades.</p>':''}<button class="b s" onclick="swMode()">${TEST?'Ir para a competição':'Ir para o modo teste'}</button></div>`)};
+const g=go;go=v=>{Object.assign(db.s,TEST?{start:'2020-01-01',end:'2027-01-29',cfg:1}:{start:'2027-01-30',end:'2027-10-31',cfg:1});const real={...db.s};
+if(TEST){const from=Math.min(Date.now()-30*864e5,...db.A.filter(a=>a.status=='VERIFIED').map(a=>+new Date(a.start)).filter(t=>t>Date.now()-274*864e5)),f=n=>new Date(n).toISOString().slice(0,10);db.s.start=f(from);db.s.end=f(from+274*864e5)}
+try{g(v=='set'?'dash':v)}finally{Object.assign(db.s,real)}
+$('#app').insertAdjacentHTML('afterbegin',`<div class=card style="border:2px solid ${TEST?'#ffc53d':'#ff6b2c'}"><b>${TEST?'Modo teste: competição simulada em andamento. Os pontos não valem.':'Competição: 30/01/2027 a 31/10/2027'}</b>${TEST?'<p class=mut>As capturas somam pontos na hora, sem aprovação.</p>':''}<button class="b s" onclick="swMode()">${TEST?'Ir para a competição':'Ir para o modo teste'}</button></div>`)};
 window.swMode=()=>{try{localStorage.setItem('fcMode',TEST?'real':'test');location.reload()}catch(e){alert('Este navegador não permite trocar de modo.')}};
 const pl=payload;payload=p=>{const o=pl(p);if(TEST)o.t=1;return o};
 const vt=vet;vet=async d=>{if(!!d.t!=TEST){alert(d.t?'Este link é do modo teste. Abra-o no modo teste.':'Este link é da competição. Abra-o fora do modo teste.');return false}return vt(d)};})();
@@ -392,6 +394,7 @@ const vt=vet;vet=async d=>{if(!!d.t!=TEST){alert(d.t?'Este link é do modo teste
 /* ---- contas e banco de dados (Supabase) ---- */
 (()=>{if(!CLOUD)return;
 let S=null,ME=null,q=Promise.resolve();
+window.fcApi=(p,o)=>api(p,o);window.fcMe=()=>ME;
 try{S=JSON.parse(localStorage.getItem('fcSess'))}catch(e){}
 const keep=s=>{S=s;try{localStorage.setItem('fcSess',JSON.stringify(s))}catch(e){}};
 async function api(path,o={},retry=true){const r=await fetch(SB.url+path,{...o,headers:{apikey:SB.key,'Content-Type':'application/json',...(S?.access_token?{Authorization:'Bearer '+S.access_token}:{}),...o.headers}});
@@ -407,7 +410,7 @@ const pend=db.A.filter(a=>a.pid==ME&&!remote.has(a.id)&&!known.has(a.id)),sent=[
 for(const a of pend){if(!['VERIFIED','NEEDS REVIEW','UNVERIFIED'].includes(a.status)){kept.push(a);continue}
 try{await post('/rest/v1/workouts',{id:a.id,slot:ME,mode:MODE,data:a});sent.push(a)}catch(e){if(e.status==409)alert('Este treino ou captura já existe no banco.');else{kept.push(a);alert('Não foi salvo online: '+e.message)}}}
 const ok=new Set(ap.map(x=>x.workout_id));
-const got=rows.filter(r=>!gone.has(r.id)).map(r=>{const a={...r.data,id:r.id,pid:r.slot};if(a.shot||a.status=='NEEDS REVIEW'){const y=ok.has(r.id);a.status=y?'VERIFIED':'NEEDS REVIEW';a.why=y?'Aprovado':a.why||'Aguardando conferência';a.ap=y?1:0}return a});
+const got=rows.filter(r=>!gone.has(r.id)).map(r=>{const a={...r.data,id:r.id,pid:r.slot};if(a.shot||a.status=='NEEDS REVIEW'){const y=ok.has(r.id)||(TEST&&!!a.shot);a.status=y?'VERIFIED':'NEEDS REVIEW';a.why=y?'Aprovado':a.why||'Aguardando conferência';a.ap=y?1:0}return a});
 db.A=[...got,...sent,...kept];db.known=[...got,...sent].map(a=>a.id);await p0()}
 const sync=()=>q=q.then(doSync).catch(e=>alert('Sem conexão com o banco: '+e.message));
 persist=async()=>{await p0();await sync();if(ME)go()};
@@ -433,6 +436,60 @@ if(sel&&ME!=sel){const mine=db.P.find(p=>p.id==ME)?.name;ME=null;keep(null);retu
 $('#gate')?.remove();db.me=ME;await sync();go()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ME)sync().then(()=>go())});
 load().then(d=>{db=d;ensureU();S?start():gate()});
+})();
+</script>
+<script>
+(()=>{
+/* ---- corpo: peso, IMC, gordura, massa muscular ---- */
+const K=[['w','Peso','kg',30,300],['imc','IMC','',10,80],['fat','Gordura corporal','%',2,75],['mus','Massa muscular','kg',10,150]];
+const COL={'fc-pulinho':'#ff6b2c','fc-petro':'#2ecc71','fc-paigordao':'#4da3ff'};
+const today=()=>new Date().toLocaleDateString('en-CA');
+let F={date:today()},ROWS=[],MSG='',ERR='',loaded=false,busy=false;
+function parseBody(words){
+const W=words.map(w=>({t:w.text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),...w.bbox})).filter(w=>w.t.trim());
+if(!W.length)return{};
+const width=Math.max(...W.map(w=>w.x1)),isNum=t=>/^\d{1,3}([.,]\d{1,2})?(kg|%)?$/.test(t),val=w=>parseFloat(w.t.replace(',','.')),mid=w=>(w.x0+w.x1)/2,cy=w=>(w.y0+w.y1)/2;
+const lines=[];[...W].sort((a,b)=>cy(a)-cy(b)).forEach(w=>{const l=lines.find(l=>Math.abs(l.y-cy(w))<(w.y1-w.y0)*.7);l?l.w.push(w):lines.push({y:cy(w),w:[w]})});
+/* grupos de palavras próximas = um rótulo ou um valor */
+const G=[];lines.forEach(l=>{let g;l.w.sort((a,b)=>a.x0-b.x0).forEach(w=>{if(g&&w.x0-g.x1<width*.05){g.t+=' '+w.t;g.x1=w.x1;g.w.push(w)}else G.push(g={t:w.t,x0:w.x0,x1:w.x1,y0:w.y0,y1:w.y1,w:[w]})})});
+const list=G.some(g=>/\(kg\)|\(%\)/.test(g.t));
+const find=(re,not)=>G.filter(g=>re.test(g.t)&&!(not&&not.test(g.t)));
+const near=g=>{const nums=W.filter(w=>isNum(w.t));
+if(list)return nums.filter(n=>mid(n)>width*.65&&Math.abs(cy(n)-cy(g))<width*.09).sort((a,b)=>Math.abs(cy(a)-cy(g))-Math.abs(cy(b)-cy(g)))[0];
+return nums.filter(n=>n.y0>g.y0&&n.y0-g.y1<width*.13&&Math.abs(mid(n)-mid(g))<width*.14).sort((a,b)=>a.y0-b.y0)[0]};
+const out={},set=(k,gs)=>{for(const g of gs){const n=near(g);if(!n)continue;const v=val(n),d=K.find(x=>x[0]==k);if(v>=d[3]&&v<=d[4]){out[k]=v;return}}};
+set('w',find(/^peso( \(kg\))?$/));
+set('imc',find(/\b(imc|bmi)\b/));
+set('fat',find(/gordura corporal/,/sem gordura/));
+set('mus',find(/^massa muscular|da massa muscular\s?\(kg/,/esquel/));
+return out}
+window.parseBody=parseBody;
+async function prep(f){const bm=await createImageBitmap(f),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;const x=c.getContext('2d');x.drawImage(bm,0,0);
+const d=x.getImageData(0,0,c.width,c.height),p=d.data;let s=0;for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=(p[i]+p[i+1]+p[i+2])/3;s+=p[i]}
+if(s/(p.length/4)<110)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];x.putImageData(d,0,0);return c}
+window.bodyShots=async files=>{if(!files.length)return;busy=true;MSG='Lendo… (pode levar um minuto)';go();
+try{if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+const w=await Tesseract.createWorker('por');try{for(const f of files){const r=await w.recognize(await prep(f));Object.assign(F,parseBody(r.data.words))}}finally{await w.terminate()}
+const miss=K.filter(k=>F[k[0]]==null).map(k=>k[1]);MSG='Confira os números antes de salvar.'+(miss.length?' Falta: '+miss.join(', ')+' (envie outra captura ou digite).':'')}
+catch(e){MSG='Não consegui ler a imagem. Digite os números.'}busy=false;go()};
+window.bodySet=(k,v)=>{F[k]=k=='date'?v:v===''?null:+v.replace(',','.')};
+async function pull(){try{ROWS=await fcApi('/rest/v1/body?select=*&order=date.asc');ERR=''}catch(e){ERR=e.status==404?'Falta criar a tabela no Supabase (arquivo corpo.sql).':'Sem conexão com o banco: '+e.message}loaded=true;if(view=='body')go()}
+window.bodySave=async()=>{const me=fcMe();if(!me)return;
+if(!F.date||F.date>today()){alert('Data inválida.');return}
+if(F.w==null){alert('Informe o peso.');return}
+for(const[k,l,,a,b]of K)if(F[k]!=null&&!(F[k]>=a&&F[k]<=b)){alert(l+': valor fora do esperado.');return}
+try{await fcApi('/rest/v1/body?on_conflict=slot,date',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:JSON.stringify({slot:me,date:F.date,w:F.w,imc:F.imc??null,fat:F.fat??null,mus:F.mus??null})});F={date:today()};MSG='Salvo.';await pull()}catch(e){alert('Não foi salvo: '+e.message)}};
+window.bodyDel=async(d)=>{if(!confirm('Apagar sua medição de '+br(d)+'?'))return;try{await fcApi('/rest/v1/body?slot=eq.'+fcMe()+'&date=eq.'+d,{method:'DELETE'});await pull()}catch(e){alert('Não foi apagado: '+e.message)}};
+const br=d=>d.split('-').reverse().join('/'),f1=v=>v==null?'–':(+v).toLocaleString('pt-BR',{maximumFractionDigits:2});
+function line([k,l,u]){const R=ROWS.filter(r=>r[k]!=null);if(!R.length)return'';
+const T=R.map(r=>+new Date(r.date)),V_=R.map(r=>+r[k]),t0=Math.min(...T),t1=Math.max(...T),a=Math.min(...V_)-1,b=Math.max(...V_)+1,X=d=>t1==t0?180:40+(+new Date(d)-t0)/(t1-t0)*290,Y=v=>140-(v-a)/(b-a)*125;
+const s=db.P.map(p=>{const m=R.filter(r=>r.slot==p.id),c=COL[p.u]||'#fff';return`<polyline fill=none stroke=${c} stroke-width=2.5 points="${m.map(r=>X(r.date)+','+Y(r[k])).join(' ')}"/>`+m.map(r=>`<circle cx=${X(r.date)} cy=${Y(r[k])} r=4 fill=${c}><title>${h(p.name)} ${br(r.date)}: ${f1(r[k])}</title></circle>`).join('')}).join('');
+const last=db.P.map(p=>{const m=R.filter(r=>r.slot==p.id);if(!m.length)return'';const z=m[m.length-1],d=Math.round((z[k]-m[0][k])*100)/100;return`<div style="color:${COL[p.u]||'#fff'}">● <b>${h(p.name)}</b> ${f1(z[k])} ${u} <span class=mut>(${d>0?'+':''}${f1(d)} desde ${br(m[0].date)})</span></div>`}).join('');
+return`<div class=card><h2>${l}${u?' ('+u+')':''}</h2><svg viewBox="0 0 340 160" width="100%"><g fill="#8b97b3" font-size=11><text x=0 y=18>${f1(Math.round(b))}</text><text x=0 y=142>${f1(Math.round(a))}</text><text x=40 y=157>${br(R[0].date)}</text><text x=330 y=157 text-anchor=end>${br(R[R.length-1].date)}</text></g>${s}</svg>${last}</div>`}
+V.body=()=>{if(!loaded){loaded=true;pull()}const me=fcMe(),mine=ROWS.filter(r=>r.slot==me).reverse();
+return`<h1>Corpo</h1>${ERR?`<div class=warn>${h(ERR)}</div>`:''}<div class=card><h2>Nova medição</h2><p class=mut>Envie uma ou mais capturas do app da balança, ou digite. Todos os jogadores verão estes dados.</p><label class=b style="display:inline-block;background:var(--o);color:#fff;padding:11px 16px;border-radius:12px;font-weight:700;margin:0;cursor:pointer">Enviar capturas<input type=file accept="image/*" multiple hidden ${busy?'disabled':''} onchange="bodyShots([...this.files])"></label><p role=status>${h(MSG)}</p><label>Data da medição</label><input type=date value="${F.date}" max="${today()}" onchange="bodySet('date',this.value)">${K.map(([k,l,u])=>`<label>${l}${u?' ('+u+')':''}</label><input inputmode=decimal value="${F[k]??''}" oninput="bodySet('${k}',this.value)">`).join('')}<br><br><button class="b wide" onclick="bodySave()">Salvar</button></div>${K.map(line).join('')}${mine.length?`<div class="card sc"><h2>Minhas medições</h2><table><tr><th>Data<th>Peso<th>IMC<th>Gord. %<th>Músc. kg<th>${mine.map(r=>`<tr><td>${br(r.date)}<td>${f1(r.w)}<td>${f1(r.imc)}<td>${f1(r.fat)}<td>${f1(r.mus)}<td><button class="b d" onclick="bodyDel('${r.date}')">Apagar</button>`).join('')}</table></div>`:''}`};
+NAV.splice(NAV.findIndex(n=>n[0]=='imp')+1,0,['body','Corpo']);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&fcMe())pull()});
 })();
 </script>
 </body></html>
