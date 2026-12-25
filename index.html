@@ -292,7 +292,7 @@ function dpShow(a){if(a.status!='VERIFIED')return 0;DI=DI||dayInfo();const d=DI[
 V.rules=()=>{const T=r=>`<div class=sc><table>${r.map((x,i)=>'<tr>'+x.map(c=>(i?'<td>':'<th>')+c).join('')+'</tr>').join('')}</table></div>`;
 return`<h1>Regras</h1>
 <div class=card><h2>Pontuação diária</h2><p>Os pontos são calculados por dia, somando todos os treinos verificados daquele dia. O máximo é <b>5 pontos por dia</b>.</p>${T([['Condição no dia','Pontos'],['Mais de 30 minutos ativos','+1'],['40 minutos ativos ou mais','+1 a mais'],['50 minutos ativos ou mais','+1 a mais'],['60 minutos ativos ou mais','+1 a mais'],['Mais de 300 kcal no dia (junto com o ponto de 30 minutos)','+1 a mais']])}<p class=mut>Os pontos se somam. Exemplos:</p>${T([['No dia','Pontos'],['25 ou 30 minutos','0'],['31 minutos','1'],['45 minutos','2'],['55 minutos','3'],['65 minutos','4'],['65 minutos e 350 kcal','5'],['90 minutos e 600 kcal','5 (máximo)']])}<p class=mut>Estas regras são fixas e não podem ser alteradas no app. As calorias vêm da captura do Strava. Sem calorias, o ponto de calorias não é dado.</p></div>
-<div class=card><h2>Tempo que conta</h2><p>Conta o tempo em movimento (Moving Time) da captura do Strava. Só valem treinos dentro das datas do desafio.</p></div>
+<div class=card><h2>Tempo que conta</h2><p>Conta o tempo em movimento da captura do Strava. Em treinos sem ritmo, velocidade nem tempo em movimento, conta o tempo decorrido. Só valem treinos dentro das datas do desafio.</p></div>
 <div class=card><h2>Situação dos treinos</h2>${T([['Situação','Significado'],['VERIFICADO','Entra na pontuação'],['NÃO VERIFICADO','Sem tempo de treino'],['DUPLICADO','Mesmo treino já contado'],['REVISAR','Alerta automático ou dúvida; precisa de aprovação e não pontua até lá'],['REJEITADO','Registro inválido'],['FORA DO PERÍODO','Treino fora das datas do desafio; não pontua']])}</div>
 <div class=card><h2>Alertas automáticos</h2><p>O treino vai para REVISAR se tiver data no futuro, tempo ativo maior que o decorrido, mais de 12 horas, velocidade média impossível para o tipo de atividade, sobreposição com outro treino ou treino idêntico repetido.</p></div>
 <div class=card><h2>Treinos e contas</h2><p>Os treinos entram só por captura de tela do Strava. Cada jogador entra com a própria conta e outro jogador confere a captura.</p></div>`};
@@ -355,13 +355,14 @@ const i=P.findIndex(l=>en.test(l)||pt.test(l));
 let d=null;if(i>=0){let m=P[i].match(en);
 if(m)d={y:+m[3],mo:M.indexOf(m[1].toLowerCase()),day:+m[2],hr:m[6]?m[4]%12+(/p/i.test(m[6])?12:0):+m[4],min:+m[5]};
 else{m=P[i].match(pt);d={y:+m[3],mo:MP.indexOf(m[2].toLowerCase()),day:+m[1],hr:+m[4],min:+m[5]}}}
-const dist=A.match(/(\d+[.,]\d+)\s*km\b/i),pace=A.match(/(\d{1,2}):(\d\d)\s*\/\s*km/i),kc=A.match(/(\d[\d.,]*)\s*k?cal\b/i);
-const after=A.split(/(?:Moving\s*Time|Tempo\s*(?:de\s*movimentacao|em\s*movimento))/i)[1],mv=after&&after.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);
-if(!d||!dist||!pace||!mv)return null;
-const km=+dist[1].replace(',','.'),sec=(+mv[1]||0)*3600+ +mv[2]*60+ +mv[3];
+const spd=A.match(/(\d+[.,]\d+)\s*km\s*\/\s*h\b/i),dist=A.match(/(\d+[.,]\d+)\s*km\b(?!\s*\/)/i),pace=A.match(/(\d{1,2}):(\d\d)\s*\/\s*km/i),kc=A.match(/(\d[\d.,]*)\s*k?cal\b/i);
+const after=A.split(/(?:Moving\s*Time|Tempo\s*(?:de\s*movimenta\w*|em\s*movimento))/i)[1],mv=after&&after.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);
+const elp=A.split(/(?:Elapsed\s*Time|Tempo\s*decorrido)/i)[1],ev=!pace&&!spd&&!mv&&elp&&elp.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b/),tm=ev||mv;
+if(!d||!tm||(!ev&&(!dist||!(pace||spd))))return null;
+const km=dist?+dist[1].replace(',','.'):0,sec=(+tm[1]||0)*3600+ +tm[2]*60+ +tm[3];
 return{name:(L[i-1]||'').replace(/^\S\s+/,'').slice(0,40),start:new Date(d.y,d.mo,d.day,d.hr,d.min).toISOString(),
-km,sec,pace:+pace[1]*60+ +pace[2],kcal:kc?+kc[1].replace(/[.,]/g,''):null,
-type:/ride|pedal|ciclismo/i.test(A)?'Ride':/walk|hike|caminhada|trilha/i.test(A)?'Walk':/\brun\b|corrida/i.test(A)?'Run':'unknown'}}
+km,sec,pace:ev?null:pace?+pace[1]*60+ +pace[2]:Math.round(3600/+spd[1].replace(',','.')),kcal:kc?+kc[1].replace(/[.,]/g,''):null,
+type:/ride|pedal|ciclismo/i.test(A)?'Ride':/walk|hike|caminhada|trilha/i.test(A)?'Walk':/\brun\b|corrida/i.test(A)?'Run':ev?'Workout':'unknown'}}
 async function screen(f){
 if(!/^image\/(png|jpeg)$/.test(f.type))throw'Envie a captura original em PNG ou JPG.';
 const buf=await f.arrayBuffer(),bytes=new TextDecoder('latin1').decode(buf);
@@ -380,10 +381,10 @@ const pid=db.key?db.me:IM.pid;
 say('Verificando a imagem…');const hash=await screen(f);
 say('Lendo a captura… (pode levar um minuto)');await loadOCR();
 const w=await Tesseract.createWorker('por+eng');let text;
-try{text=(await w.recognize(f)).data.text}finally{await w.terminate()}
+try{text=(await w.recognize(window.prepImg?await prepImg(f):f)).data.text}finally{await w.terminate()}
 const r=parseShot(text);
-if(!r)throw'Não reconheci um treino do Strava (data, distância, ritmo e tempo).';
-if(Math.abs(r.pace*r.km-r.sec)>r.sec*.02+5)throw'Recusada: ritmo, distância e tempo não batem entre si.';
+if(!r)throw'Não reconheci um treino do Strava (data, distância, ritmo ou velocidade e tempo).';
+if(r.pace!=null&&Math.abs(r.pace*r.km-r.sec)>r.sec*.02+5)throw'Recusada: ritmo, distância e tempo não batem entre si.';
 const N=db.shotName=db.shotName||{},nm=r.name.toLowerCase();
 if(N[pid]&&N[pid]!=nm)throw'O nome na captura não é o mesmo usado antes por este participante.';
 if(Object.keys(N).some(k=>k!=pid&&N[k]==nm))throw'Este nome do Strava pertence a outro participante.';
@@ -482,7 +483,7 @@ set('imc',find(/\b(imc|bmi)\b/));
 set('fat',find(/gordura corporal|body ?fat/,/sem gordura|fat.?free|subcut|mass|weight/));
 set('mus',find(/^massa muscular|da massa muscular\s?\(kg|^muscle (mass|weight)/,/esquel|skeletal|%/));
 return out}
-window.parseBody=parseBody;
+window.parseBody=parseBody;window.prepImg=f=>prep(f);
 async function prep(f){const bm=await createImageBitmap(f),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;const x=c.getContext('2d');x.drawImage(bm,0,0);
 const d=x.getImageData(0,0,c.width,c.height),p=d.data;let s=0;for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=(p[i]+p[i+1]+p[i+2])/3;s+=p[i]}
 if(s/(p.length/4)<110)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];x.putImageData(d,0,0);return c}
