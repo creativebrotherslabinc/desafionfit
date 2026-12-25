@@ -346,17 +346,22 @@ let SHOT='';
 const BAD=['c2pa','trainedAlgorithmicMedia','Photoshop','GIMP','Midjourney','DALL-E','Stable Diffusion','Canva','PicsArt','Snapseed','Lightroom','Pixlr'];
 function parseShot(t){
 const L=t.split('\n').map(s=>s.trim()).filter(Boolean),all=L.join('\n');
-const M=['january','february','march','april','may','june','july','august','september','october','november','december'];
-const re=new RegExp('('+M.join('|')+')\\s+(\\d{1,2}),?\\s+(\\d{4})\\s+at\\s+(\\d{1,2}):(\\d\\d)\\s*([AP]M)?','i');
-const i=L.findIndex(l=>re.test(l)),d=i<0?null:L[i].match(re);
-const dist=all.match(/(\d+[.,]\d+)\s*km\b/i),pace=all.match(/(\d{1,2}):(\d\d)\s*\/\s*km/i),kc=all.match(/(\d[\d,]*)\s*Cal\b/);
-const after=all.split(/Moving\s*Time/i)[1],mv=after&&after.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);
+const plain=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,''),P=L.map(plain),A=P.join('\n');
+const M=['january','february','march','april','may','june','july','august','september','october','november','december'],
+MP=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const en=new RegExp('('+M.join('|')+')\\s+(\\d{1,2}),?\\s+(\\d{4})\\s+at\\s+(\\d{1,2}):(\\d\\d)\\s*([AP]M)?','i');
+const pt=/(\d{1,2})\s+de\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?\s+(?:de\s+)?(\d{4})\s*(?:,|as|a)?\s*(\d{1,2})[:h](\d\d)/i;
+const i=P.findIndex(l=>en.test(l)||pt.test(l));
+let d=null;if(i>=0){let m=P[i].match(en);
+if(m)d={y:+m[3],mo:M.indexOf(m[1].toLowerCase()),day:+m[2],hr:m[6]?m[4]%12+(/p/i.test(m[6])?12:0):+m[4],min:+m[5]};
+else{m=P[i].match(pt);d={y:+m[3],mo:MP.indexOf(m[2].toLowerCase()),day:+m[1],hr:+m[4],min:+m[5]}}}
+const dist=A.match(/(\d+[.,]\d+)\s*km\b/i),pace=A.match(/(\d{1,2}):(\d\d)\s*\/\s*km/i),kc=A.match(/(\d[\d.,]*)\s*k?cal\b/i);
+const after=A.split(/(?:Moving\s*Time|Tempo\s*(?:de\s*movimentacao|em\s*movimento))/i)[1],mv=after&&after.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);
 if(!d||!dist||!pace||!mv)return null;
-let hr=+d[4];if(d[6])hr=hr%12+(/p/i.test(d[6])?12:0);
 const km=+dist[1].replace(',','.'),sec=(+mv[1]||0)*3600+ +mv[2]*60+ +mv[3];
-return{name:(L[i-1]||'').replace(/^\S\s+/,'').slice(0,40),start:new Date(+d[3],M.indexOf(d[1].toLowerCase()),+d[2],hr,+d[5]).toISOString(),
-km,sec,pace:+pace[1]*60+ +pace[2],kcal:kc?+kc[1].replace(/,/g,''):null,
-type:/ride/i.test(all)?'Ride':/walk|hike/i.test(all)?'Walk':/\brun\b/i.test(all)?'Run':'unknown'}}
+return{name:(L[i-1]||'').replace(/^\S\s+/,'').slice(0,40),start:new Date(d.y,d.mo,d.day,d.hr,d.min).toISOString(),
+km,sec,pace:+pace[1]*60+ +pace[2],kcal:kc?+kc[1].replace(/[.,]/g,''):null,
+type:/ride|pedal|ciclismo/i.test(A)?'Ride':/walk|hike|caminhada|trilha/i.test(A)?'Walk':/\brun\b|corrida/i.test(A)?'Run':'unknown'}}
 async function screen(f){
 if(!/^image\/(png|jpeg)$/.test(f.type))throw'Envie a captura original em PNG ou JPG.';
 const buf=await f.arrayBuffer(),bytes=new TextDecoder('latin1').decode(buf);
@@ -374,10 +379,10 @@ if(!await needAuth())return;
 const pid=db.key?db.me:IM.pid;
 say('Verificando a imagem…');const hash=await screen(f);
 say('Lendo a captura… (pode levar um minuto)');await loadOCR();
-const w=await Tesseract.createWorker('eng');let text;
+const w=await Tesseract.createWorker('por+eng');let text;
 try{text=(await w.recognize(f)).data.text}finally{await w.terminate()}
 const r=parseShot(text);
-if(!r)throw'Não reconheci um treino do Strava em inglês (data, distância, ritmo e tempo).';
+if(!r)throw'Não reconheci um treino do Strava (data, distância, ritmo e tempo).';
 if(Math.abs(r.pace*r.km-r.sec)>r.sec*.02+5)throw'Recusada: ritmo, distância e tempo não batem entre si.';
 const N=db.shotName=db.shotName||{},nm=r.name.toLowerCase();
 if(N[pid]&&N[pid]!=nm)throw'O nome na captura não é o mesmo usado antes por este participante.';
@@ -392,7 +397,7 @@ db.A.push(x);const dd=db.A.filter(a=>a.pid==pid&&a.status=='VERIFIED'&&ymd(a.sta
 const ap0=approve;approve=id=>{const a=db.A.find(x=>x.id==id);if(!TEST&&a.shot&&a.pid==db.me){alert('Você não pode aprovar a sua própria captura.');return}ap0(id)};
 const pl0=payload;payload=pid=>{const o=pl0(pid);o.A.forEach(r=>{const a=db.A.find(x=>x.id==r[0]);r[12]=a&&a.shot?1:0});return o};
 const mg0=merge;merge=d=>{const s=new Set();d.A.forEach(r=>{if(r[12]){s.add(r[0]);r[11]=0}});const out=mg0(d);db.A.forEach(a=>{if(s.has(a.id)){a.shot=a.shot||1;if(a.status=='VERIFIED'&&!a.ap){a.status='NEEDS REVIEW';a.why='Captura de tela: conferir com o autor'}}});return out};
-V.imp=()=>{const p=db.P.find(x=>x.id==(db.me||IM.pid));return`<h1>Adicionar treino</h1><div class=card><h2>Captura de tela do Strava</h2><p>Participante: <b>${h(p?.name)}</b></p><p class=mut>Tela inteira, sem cortes nem edição, com o Strava em inglês.</p><label class=b style="display:inline-block;background:var(--o);padding:11px 16px;border-radius:12px;font-weight:700;margin:0;color:#fff;cursor:pointer">Enviar captura<input type=file accept="image/png,image/jpeg" hidden onchange="readShot(this.files[0])"></label><p id=shotmsg role=status>${h(SHOT)}</p></div>`};
+V.imp=()=>{const p=db.P.find(x=>x.id==(db.me||IM.pid));return`<h1>Adicionar treino</h1><div class=card><h2>Captura de tela do Strava</h2><p>Participante: <b>${h(p?.name)}</b></p><p class=mut>Tela inteira, sem cortes nem edição, com o Strava em português ou inglês.</p><label class=b style="display:inline-block;background:var(--o);padding:11px 16px;border-radius:12px;font-weight:700;margin:0;color:#fff;cursor:pointer">Enviar captura<input type=file accept="image/png,image/jpeg" hidden onchange="readShot(this.files[0])"></label><p id=shotmsg role=status>${h(SHOT)}</p></div>`};
 window.readShot=readShot;
 })();
 </script><script>
@@ -462,20 +467,20 @@ let F={date:today()},ROWS=[],MSG='',ERR='',loaded=false,busy=false;
 function parseBody(words){
 const W=words.map(w=>({t:w.text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),...w.bbox})).filter(w=>w.t.trim());
 if(!W.length)return{};
-const width=Math.max(...W.map(w=>w.x1)),isNum=t=>/^\d{1,3}([.,]\d{1,2})?(kg|%)?$/.test(t),val=w=>parseFloat(w.t.replace(',','.')),mid=w=>(w.x0+w.x1)/2,cy=w=>(w.y0+w.y1)/2;
+const width=Math.max(...W.map(w=>w.x1)),isNum=t=>/^\d{1,3}([.,]\d{1,2})?(kg|lbs?|%)?$/.test(t),val=w=>parseFloat(w.t.replace(',','.')),mid=w=>(w.x0+w.x1)/2,cy=w=>(w.y0+w.y1)/2;
 const lines=[];[...W].sort((a,b)=>cy(a)-cy(b)).forEach(w=>{const l=lines.find(l=>Math.abs(l.y-cy(w))<(w.y1-w.y0)*.7);l?l.w.push(w):lines.push({y:cy(w),w:[w]})});
 /* grupos de palavras próximas = um rótulo ou um valor */
 const G=[];lines.forEach(l=>{let g;l.w.sort((a,b)=>a.x0-b.x0).forEach(w=>{if(g&&w.x0-g.x1<width*.05){g.t+=' '+w.t;g.x1=w.x1;g.w.push(w)}else G.push(g={t:w.t,x0:w.x0,x1:w.x1,y0:w.y0,y1:w.y1,w:[w]})})});
-const list=G.some(g=>/\(kg\)|\(%\)/.test(g.t));
+const list=G.some(g=>/\((kg|lbs?|%)\)/.test(g.t));
 const find=(re,not)=>G.filter(g=>re.test(g.t)&&!(not&&not.test(g.t)));
 const near=g=>{const nums=W.filter(w=>isNum(w.t));
 if(list)return nums.filter(n=>mid(n)>width*.65&&Math.abs(cy(n)-cy(g))<width*.09).sort((a,b)=>Math.abs(cy(a)-cy(g))-Math.abs(cy(b)-cy(g)))[0];
 return nums.filter(n=>n.y0>g.y0&&n.y0-g.y1<width*.13&&Math.abs(mid(n)-mid(g))<width*.14).sort((a,b)=>a.y0-b.y0)[0]};
-const out={},set=(k,gs)=>{for(const g of gs){const n=near(g);if(!n)continue;const v=val(n),d=K.find(x=>x[0]==k);if(v>=d[3]&&v<=d[4]){out[k]=v;return}}};
-set('w',find(/^peso( \(kg\))?$/));
+const out={},set=(k,gs)=>{for(const g of gs){const n=near(g);if(!n)continue;let v=val(n);if((k=='w'||k=='mus')&&(/lbs?$/.test(n.t)||/\(lbs?\)/.test(g.t)||W.some(u=>/^lbs?$/.test(u.t)&&Math.abs(cy(u)-cy(n))<(n.y1-n.y0)*.6&&u.x0>=n.x1&&u.x0-n.x1<width*.05)))v=Math.round(v*45.359237)/100;const d=K.find(x=>x[0]==k);if(v>=d[3]&&v<=d[4]){out[k]=v;return}}};
+set('w',find(/^(body )?(peso|weight)( \((kg|lbs?)\))?$/));
 set('imc',find(/\b(imc|bmi)\b/));
-set('fat',find(/gordura corporal/,/sem gordura/));
-set('mus',find(/^massa muscular|da massa muscular\s?\(kg/,/esquel/));
+set('fat',find(/gordura corporal|body ?fat/,/sem gordura|fat.?free|subcut|mass|weight/));
+set('mus',find(/^massa muscular|da massa muscular\s?\(kg|^muscle (mass|weight)/,/esquel|skeletal|%/));
 return out}
 window.parseBody=parseBody;
 async function prep(f){const bm=await createImageBitmap(f),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;const x=c.getContext('2d');x.drawImage(bm,0,0);
@@ -483,7 +488,7 @@ const d=x.getImageData(0,0,c.width,c.height),p=d.data;let s=0;for(let i=0;i<p.le
 if(s/(p.length/4)<110)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];x.putImageData(d,0,0);return c}
 window.bodyShots=async files=>{if(!files.length)return;F={date:F.date};busy=true;MSG='Lendo… (pode levar um minuto)';go();
 try{if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
-const w=await Tesseract.createWorker('por');try{for(const f of files){const r=await w.recognize(await prep(f));Object.assign(F,parseBody(r.data.words))}}finally{await w.terminate()}
+const w=await Tesseract.createWorker('por+eng');try{for(const f of files){const r=await w.recognize(await prep(f));Object.assign(F,parseBody(r.data.words))}}finally{await w.terminate()}
 const miss=K.filter(k=>F[k[0]]==null).map(k=>k[1]);MSG='Confira os números antes de salvar.'+(miss.length?' Falta: '+miss.join(', ')+'.':'')}
 catch(e){MSG='Não consegui ler a imagem. Digite os números.'}busy=false;go();
 const got=K.filter(k=>F[k[0]]!=null);if(got.length&&confirm('Salvar estes dados de '+br(F.date)+'?\n'+got.map(k=>k[1]+': '+f1(F[k[0]])+' '+k[2]).join('\n')))await bodySave()};
