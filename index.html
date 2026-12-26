@@ -292,7 +292,7 @@ function dpShow(a){if(a.status!='VERIFIED')return 0;DI=DI||dayInfo();const d=DI[
 V.rules=()=>{const T=r=>`<div class=sc><table>${r.map((x,i)=>'<tr>'+x.map(c=>(i?'<td>':'<th>')+c).join('')+'</tr>').join('')}</table></div>`;
 return`<h1>Regras</h1>
 <div class=card><h2>Pontuação diária</h2><p>Os pontos são calculados por dia, somando todos os treinos verificados daquele dia. O máximo é <b>5 pontos por dia</b>.</p>${T([['Condição no dia','Pontos'],['Mais de 30 minutos ativos','+1'],['40 minutos ativos ou mais','+1 a mais'],['50 minutos ativos ou mais','+1 a mais'],['60 minutos ativos ou mais','+1 a mais'],['Mais de 300 kcal no dia (junto com o ponto de 30 minutos)','+1 a mais']])}<p class=mut>Os pontos se somam. Exemplos:</p>${T([['No dia','Pontos'],['25 ou 30 minutos','0'],['31 minutos','1'],['45 minutos','2'],['55 minutos','3'],['65 minutos','4'],['65 minutos e 350 kcal','5'],['90 minutos e 600 kcal','5 (máximo)']])}<p class=mut>Estas regras são fixas e não podem ser alteradas no app. As calorias vêm da captura do Strava. Sem calorias, o ponto de calorias não é dado.</p></div>
-<div class=card><h2>Tempo que conta</h2><p>Conta o tempo em movimento da captura do Strava. Se não houver tempo em movimento, usa o ritmo ou a velocidade com a distância, ou o tempo decorrido. Só valem treinos dentro das datas do desafio.</p></div>
+<div class=card><h2>Tempo que conta</h2><p>Conta o tempo em movimento da captura do Strava. Se não houver tempo em movimento, usa o ritmo ou a velocidade com a distância, ou o tempo decorrido. Se a captura não mostrar calorias, o site faz uma estimativa (marcada como estimada) pelo tipo de treino e pelo seu histórico. Só valem treinos dentro das datas do desafio.</p></div>
 <div class=card><h2>Situação dos treinos</h2>${T([['Situação','Significado'],['VERIFICADO','Entra na pontuação'],['NÃO VERIFICADO','Sem tempo de treino'],['DUPLICADO','Mesmo treino já contado'],['REVISAR','Alerta automático ou dúvida; precisa de aprovação e não pontua até lá'],['REJEITADO','Registro inválido'],['FORA DO PERÍODO','Treino fora das datas do desafio; não pontua']])}</div>
 <div class=card><h2>Alertas automáticos</h2><p>O treino vai para REVISAR se tiver data no futuro, tempo ativo maior que o decorrido, mais de 12 horas, velocidade média impossível para o tipo de atividade, sobreposição com outro treino ou treino idêntico repetido.</p></div>
 <div class=card><h2>Treinos e contas</h2><p>Os treinos entram só por captura de tela do Strava. Cada jogador entra com a própria conta e outro jogador confere a captura.</p></div>`};
@@ -344,32 +344,65 @@ load().then(d=>{db=d;ensureU();go();setTimeout(fromHash,2500)});addEventListener
 const OCR='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 let SHOT='';
 const BAD=['c2pa','trainedAlgorithmicMedia','Photoshop','GIMP','Midjourney','DALL-E','Stable Diffusion','Canva','PicsArt','Snapseed','Lightroom','Pixlr'];
+/* o avatar ao lado do nome gera lixo no OCR: fica só com as duas últimas palavras iniciadas em maiúscula */
+function cleanName(s){const w=String(s).match(/(?<!\p{L})\p{Lu}[\p{Ll}'’-]+/gu);const v=(w||[]).filter(x=>!/^(Tee|Eee|See|Pee)$/.test(x)).slice(-2),n=v.join(' ');return(v.length>1||n.length>3?n:'').slice(0,40)}
+/* junta as duas leituras. Capturas pequenas (ex.: iPhone via WhatsApp) leem melhor ampliadas, então a ampliada vale primeiro */
+function mergeReads(a,b,small){let[x,y]=small?[b,a]:[a,b];if(!x.length)[x,y]=[y,x];
+x.forEach((r,i)=>{const o=y.find(q=>q.start==r.start)||(x.length==y.length?y[i]:null);if(!o)return;
+if(o.name.split(' ').length>r.name.split(' ').length)r.name=o.name;
+if(o.start!=r.start||o.km!=r.km||Math.abs(o.sec-r.sec)>1||o.kcal!=r.kcal)r.doubt=`${new Date(o.start).toLocaleDateString('pt-BR')}, ${o.km} km, ${Math.round(o.sec/60)} min, ${o.kcal??'?'} cal`});return x}
+/* sem tipo no título. Cadência é o melhor sinal (transição caminhada→corrida em ~135-140 passos/min);
+sem cadência, usa a velocidade: transição em ~7,5 km/h para alturas de 1,70 a 1,85 m. Sem nada disso e sem distância = musculação */
+function actType(pc,km,sec,cad){const v=pc?3600/pc:km*3600/sec;
+if(v>=15&&(pc||km>=2))return'Ride';if(cad>=60)return cad>=135?'Run':'Walk';
+if(!pc&&km<0.1)return'Gym';return v<=7.5&&(pc||sec>=1200)?'Walk':v>7.5&&(pc||km>=1)?'Run':'Workout'}
 function parseShot(t,when){
 const L=t.split('\n').map(s=>s.trim()).filter(Boolean),all=L.join('\n');
-const plain=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,''),P=L.map(plain),A=P.join('\n');
+let plain=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,''),P=L.map(plain),A=P.join('\n')
+.replace(/(?<!\d)(\d)[il|](?=m\s*\d)/gi,'$11')
+.replace(/(?<!\d)(\d{1,2})\s*[il|]?m\s*([\dil|]{1,2})\s*s\b/gi,(_,m,x)=>m+'m '+x.replace(/[il|]/gi,'1')+'s')
+.replace(/(\d\s*h\s*)([\dil|]{1,2})(?=\s*m\b)/gi,(_,h,m)=>h+m.replace(/[il|]/gi,'1'))
+.replace(/(\d\s*m\s*)([\dil|]{1,2})(?=\s*s\b)/gi,(_,m,x)=>m+x.replace(/[il|]/gi,'1'))
+.replace(/(?<![.,\d])(\d{1,2})(\d\d)(?=\s*km\b(?!\s*\/))/gi,'$1.$2');/* o Strava sempre mostra 2 casas: "274km" = 2,74 */
+A=A.replace(/(\d{1,2}):(\d\d)\s*\/\s*mi\b/gi,(_,m,x)=>{const t=Math.round((+m*60+ +x)/1.609344);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')+' /km'}).replace(/(\d+[.,]\d+)\s*mi\b/gi,(_,v)=>(v.replace(',','.')*1.609344).toFixed(2)+' km');
+if(/swim|nata[cç]|nado/i.test(A)&&!/\d\s*km\b/i.test(A))A=A.replace(/\b(\d{1,2}[.,]?\d{3}|\d{3})\s*m\b(?!\s*\d)/i,(_,v)=>(v.replace(/[.,]/g,'')/1000).toFixed(2)+' km');
 const M=['january','february','march','april','may','june','july','august','september','october','november','december'],
 MP=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const en=new RegExp('('+M.join('|')+')\\s+(\\d{1,2}),?\\s+(\\d{4})\\s+at\\s+(\\d{1,2}):(\\d\\d)\\s*([AP]M)?','i');
 const pt=/(\d{1,2})\s+de\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?\s+(?:de\s+)?(\d{4})\s*(?:,|as|a)?\s*(\d{1,2})[:h](\d\d)/i;
 const rel=/\b(hoje|ontem|today|yesterday)\s*(?:,|as|at)?\s*(\d{1,2})[:h](\d\d)\s*([ap]m)?/i;
-const i=P.findIndex(l=>en.test(l)||pt.test(l)||rel.test(l));
-let d=null;if(i>=0){let m=P[i].match(en);
-if(!m&&!pt.test(P[i])){m=P[i].match(rel);const b=new Date(when||Date.now());if(/ontem|yester/i.test(m[1]))b.setDate(b.getDate()-1);d={y:b.getFullYear(),mo:b.getMonth(),day:b.getDate(),hr:m[4]?m[2]%12+(/p/i.test(m[4])?12:0):+m[2],min:+m[3]}}
-else if(m)d={y:+m[3],mo:M.indexOf(m[1].toLowerCase()),day:+m[2],hr:m[6]?m[4]%12+(/p/i.test(m[6])?12:0):+m[4],min:+m[5]};
-else{m=P[i].match(pt);d={y:+m[3],mo:MP.indexOf(m[2].toLowerCase()),day:+m[1],hr:+m[4],min:+m[5]}}}
+const i=P.findIndex(l=>en.test(l)||pt.test(l)||rel.test(l)||/\b\d{1,2}\/\d{1,2}\/20\d\d\s/.test(l));
+const num=/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\s*(?:,|as|a|at)?\s*(\d{1,2})[:h](\d\d)/i;
+const j=P.findIndex(l=>en.test(l)||pt.test(l)||num.test(l));/* só vale a data completa impressa na imagem */
+let d=null;if(j>=0){let m=P[j].match(en);
+if(m)d={y:+m[3],mo:M.indexOf(m[1].toLowerCase()),day:+m[2],hr:m[6]?m[4]%12+(/p/i.test(m[6])?12:0):+m[4],min:+m[5]};
+else if(m=P[j].match(pt))d={y:+m[3],mo:MP.indexOf(m[2].toLowerCase()),day:+m[1],hr:+m[4],min:+m[5]};
+else{m=P[j].match(num);d={y:+m[3],mo:m[2]-1,day:+m[1],hr:+m[4],min:+m[5]}}}
 const spd=A.match(/(\d+[.,]\d+)\s*km\s*\/\s*h\b/i),dist=A.match(/(\d+[.,]\d+)\s*km\b(?!\s*\/)/i),pace=A.match(/(\d{1,2}):(\d\d)\s*\/\s*km/i),kc=A.match(/(\d[\d.,]*)\s*k?cal\b/i);
 const after=A.split(/(?:Moving\s*Time|Tempo\s*(?:de\s*movimenta\w*|em\s*movimento))/i)[1],mv=after&&after.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);
 const secs=x=>{if(!x)return 0;let m=x.match(/^[^\d]{0,80}?(?:\d+[.,]\d+[^\d]{0,30}?)?\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/)||x.match(/\b(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b(?!\s*\/)/);if(m)return(+m[1]||0)*3600+ +m[2]*60+ +m[3];
-m=x.match(/\b(?:(\d{1,2})\s*h\s*)?(\d{1,2})\s*min(?:\s*(\d{1,2})\s*s)?/i);return m?(+m[1]||0)*3600+ +m[2]*60+(+m[3]||0):0};
+m=x.match(/\b(?:(\d{1,2})\s*h\s*)?(\d{1,2})\s*m(?:in)?\s*(\d{1,2})\s*s\b/i)||x.match(/\b(\d{1,2})\s*h\s*(\d{1,2})\s*m(?:in)?\b()/i)||x.match(/\b(?:(\d{1,2})\s*h\s*)?(\d{1,2})\s*min()/i);return m?(+m[1]||0)*3600+ +m[2]*60+(+m[3]||0):0};
 const km0=dist?+dist[1].replace(',','.'):0,pc=pace?+pace[1]*60+ +pace[2]:spd?Math.round(3600/+spd[1].replace(',','.')):null;
 let sec=secs(after),moved=!!sec;
+if(!sec){const m=A.match(/\b(?:(\d{1,2})\s*h\s*)?(\d{1,2})\s*m\s*(\d{1,2})\s*s\b/i);if(m)sec=(+m[1]||0)*3600+ +m[2]*60+ +m[3]}
 if(!sec&&pc&&km0)sec=Math.round(pc*km0);
 if(!sec)sec=secs(A.split(/(?:Elapsed\s*Time|Tempo\s*decorrido|Duration|Duracao)/i)[1])||secs(A.split(/\n\s*(?:Time|Tempo)\b/i)[1]);
+if(!sec){const m=A.match(/\b(?:(\d{1,2})\s*h\s*)?(\d{1,2})\s*m(?:in)?\s*(\d{1,2})\s*s\b/i);if(m)sec=(+m[1]||0)*3600+ +m[2]*60+ +m[3];else{const k=A.match(/\b(\d{1,2})\s*h\s*(\d{1,2})\s*m(?:in)?\b/i);if(k)sec=k[1]*3600+k[2]*60}}
 if(!d||!sec)return null;
 const km=km0;
-return{name:(L[i-1]||'').replace(/^\S\s+/,'').slice(0,40),start:new Date(d.y,d.mo,d.day,d.hr,d.min).toISOString(),
+return{name:cleanName(L[i-1]||''),start:new Date(d.y,d.mo,d.day,d.hr,d.min).toISOString(),
 km,sec,pace:moved&&km?pc:null,kcal:kc?+kc[1].replace(/[.,]/g,''):null,
-type:/ride|pedal|ciclismo/i.test(A)?'Ride':/walk|hike|caminhada|trilha/i.test(A)?'Walk':/\brun\b|corrida/i.test(A)?'Run':'Workout'}}
+type:!pace&&!spd&&km<1&&!/corrida|caminhada|pedalada|\b(run|walk|ride)\b/i.test(A)&&/weight\s*training|total\s*(sets|reps)|fitbod|volume|musculacao|treino de (forca|peso)|series totais|dumbb?ell|barbell|halter(es)?|\bgym\b|academia|muscul[a-z]*|workout\s+with\s+weights|\bweights?\b|supino|agachamento|bench press|squat|deadlift|crossfit|\bfull body\b/i.test(A)?'Gym':/\bride\b|pedal|ciclismo|\bbik(e|ing)\b/i.test(A)?'Ride':/walk|hike|caminhada|trilha/i.test(A)?'Walk':/\brun\b|corrida/i.test(A)?'Run':/swim|nata[cç]/i.test(A)?'Workout':actType(pc,km,sec,+(A.match(/(\d{2,3})\s*spm\b/i)||[])[1]||0)}}/* sem tipo no título: muito tempo e pouca distância = caminhada */
+/* uma captura pode ter vários treinos (lista do perfil) */
+function parseAll(t,when){const L=t.split('\n').map(x=>x.trim()).filter(Boolean),
+D=/(\b\d{1,2}\/\d{1,2}\/20\d\d\s)|((january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+\d{4}\s+at\s+\d)|(\d{1,2}\s+de\s+[a-zç]{3,}\.?\s+(de\s+)?\d{4})|(\b(hoje|ontem|today|yesterday)\s*(,|as|às|at)?\s*\d{1,2}[:h]\d\d)/i,
+I=L.map((l,i)=>D.test(l)?i:-1).filter(i=>i>=0);
+return I.map((i,n)=>parseShot(L.slice(Math.max(0,i-1),n+1<I.length?I[n+1]-1:L.length).join('\n'),when)).filter(Boolean)}
+/* calorias ausentes: média do próprio jogador (3+ treinos reais do tipo), senão valores das amostras */
+function estKcal(r,pid){const min=r.sec/60,h=db.A.filter(a=>a.pid==pid&&a.type==r.type&&a.kcal&&!a.est&&a.act>0).map(a=>a.kcal/(a.act/60)).sort((a,b)=>a-b);
+if(h.length>=3)return Math.round(h[h.length>>1]*min);
+if(r.type=='Run'&&r.km)return Math.round(72*r.km);
+return Math.round(({Run:8,Ride:8.5,Gym:8,Walk:4.8,Workout:4.5}[r.type]||4.5)*min)}
 async function screen(f){
 if(!/^image\/(png|jpeg)$/.test(f.type))throw'Envie a captura original em PNG ou JPG.';
 const buf=await f.arrayBuffer(),bytes=new TextDecoder('latin1').decode(buf);
@@ -387,20 +420,29 @@ if(!await needAuth())return;
 const pid=db.key?db.me:IM.pid;
 say('Verificando a imagem…');const hash=await screen(f);
 say('Lendo a captura… (pode levar um minuto)');await loadOCR();
-const w=await Tesseract.createWorker('por+eng');let text;
-try{text=(await w.recognize(window.prepImg?await prepImg(f):f)).data.text}finally{await w.terminate()}
-const r=parseShot(text,f.lastModified);
-if(!r)throw'Não reconheci um treino do Strava (é preciso aparecer a data e o tempo do treino).';
-if(r.pace!=null&&Math.abs(r.pace*r.km-r.sec)>r.sec*.02+5)throw'Recusada: ritmo, distância e tempo não batem entre si.';
-const N=db.shotName=db.shotName||{},nm=r.name.toLowerCase();
+const w=await Tesseract.createWorker('por+eng');let text,text2;
+try{await w.setParameters?.({tessedit_pageseg_mode:'6'});text=(await w.recognize(window.prepImg?await prepImg(f):f)).data.text;say('Conferindo a leitura…');text2=window.prepImg?(await w.recognize(await prepImg(f,2))).data.text:''}finally{await w.terminate()}
+if(/\b(Reply|Responder|Encaminhad[oa])\b/.test(text))throw'Recusada: é a imagem de uma conversa (captura encaminhada). Envie a captura feita direto no Strava.';
+const small=(await createImageBitmap(f)).width<900,first=mergeReads(parseAll(text),parseAll(text2||''),small);
+const all=first.filter(r=>+new Date(r.start)<=Date.now()+6e5),rel=/\b(hoje|ontem|today|yesterday)\s*(,|as|às|at)?\s*\d{1,2}[:h]\d\d/i.test(text),NOREL='A imagem mostra “Hoje/Ontem” em vez da data completa. Envie uma captura que mostre o dia, o mês e o ano do treino.';
+if(!all.length&&rel)throw NOREL;if(all.length&&rel)alert(NOREL+' Esse treino foi ignorado.');
+if(!all.length)throw'Não encontrei a data e o tempo do treino. Na lista de atividades o tempo de pedalada não aparece: abra o treino e capture a tela que mostra “Moving Time” / “Tempo de movimentação”.';
+const list=all.filter(r=>r.pace==null||Math.abs(r.pace*r.km-r.sec)<=r.sec*.02+5);
+if(!list.length)throw'Recusada: ritmo, distância e tempo não batem entre si.';
+const N=db.shotName=db.shotName||{};for(const k in N)N[k]=cleanName(N[k]).toLowerCase();const who=db.P.find(p=>p.id==pid).name,out=[];
+for(const[n,r]of list.entries()){const nm=r.name.toLowerCase();
+if(!TEST&&!nm)throw'Não consegui ler o nome na captura. Envie outra captura do treino aberto.';
 if(!TEST&&N[pid]&&N[pid]!=nm)throw'O nome na captura não é o mesmo usado antes por este participante.';
 if(!TEST&&Object.keys(N).some(k=>k!=pid&&N[k]==nm))throw'Este nome do Strava pertence a outro participante.';
-const who=db.P.find(p=>p.id==pid).name;
-if(!confirm(`Adicionar para ${who}?\n${r.name}\n${new Date(r.start).toLocaleString('pt-BR')}\n${r.type}, ${r.km} km, ${Math.round(r.sec/60)} min, ${r.kcal??'?'} cal`)){say('');return}
-const x=finalize({id:'A'+Date.now().toString(36),pid,prov:'strava',pa:'',type:r.type,start:r.start,act:r.sec,ela:null,mov:r.sec,dist:r.km*1000,kcal:r.kcal,file:'captura de tela',shot:hash,raw:{captura:f.name,nome:r.name}},db.A,db.s.tol);
+const est=r.kcal==null,kcal=est?estKcal(r,pid):r.kcal;
+if(!confirm(`${r.doubt?'ATENÇÃO: as duas leituras não batem (a outra deu '+r.doubt+'). Confira com a imagem.\n\n':''}Adicionar para ${who}?${list.length>1?` (${n+1} de ${list.length})`:''}\n${r.name}\n${new Date(r.start).toLocaleString('pt-BR')}\n${r.type}, ${r.km} km, ${Math.round(r.sec/60)} min, ${est?'≈ '+kcal+' cal (estimado)':kcal+' cal'}`))continue;
+const x=finalize({id:'A'+(Date.now()+n).toString(36),pid,prov:'strava',pa:'',type:r.type,start:r.start,act:r.sec,ela:null,mov:r.sec,dist:r.km*1000,kcal,est,file:'captura de tela',shot:n?hash+'-'+n:hash,raw:{captura:f.name,nome:r.name,calorias:est?'estimadas':'captura'}},db.A,db.s.tol);
 if(!TEST&&x.status=='VERIFIED'){x.status='NEEDS REVIEW';x.why='Captura de tela: outro participante precisa conferir'}
 if(x.status!='DUPLICATE'){N[pid]=nm;db.me=db.me||pid}
-db.A.push(x);const dd=db.A.filter(a=>a.pid==pid&&a.status=='VERIFIED'&&ymd(a.start)==ymd(x.start)),pts=dayPts(dd.reduce((t,a)=>t+a.act,0),dd.reduce((t,a)=>t+(a.kcal||0),0));SHOT=TEST&&x.status=='VERIFIED'?'Registrado no teste. Pontos desse dia: '+pts+'.':'Registrado. Situação: '+(ST[x.status]||x.status)+(x.why?' ('+x.why+')':'')+'. Envie a captura no grupo para conferirem.';upd();
+db.A.push(x);const dd=db.A.filter(a=>a.pid==pid&&a.status=='VERIFIED'&&ymd(a.start)==ymd(x.start)),pts=dayPts(dd.reduce((t,a)=>t+a.act,0),dd.reduce((t,a)=>t+(a.kcal||0),0));
+out.push(TEST&&x.status=='VERIFIED'?'Registrado no teste. Pontos desse dia: '+pts+'.':'Registrado. Situação: '+(ST[x.status]||x.status)+(x.why?' ('+x.why+')':'')+'. Envie a captura no grupo para conferirem.')}
+if(!out.length){say('');return}
+SHOT=out.join(' ');upd();
 }catch(e){say(typeof e=='string'?e:'Não foi possível ler a imagem. Tente de novo.')}}
 const ap0=approve;approve=id=>{const a=db.A.find(x=>x.id==id);if(!TEST&&a.shot&&a.pid==db.me){alert('Você não pode aprovar a sua própria captura.');return}ap0(id)};
 const pl0=payload;payload=pid=>{const o=pl0(pid);o.A.forEach(r=>{const a=db.A.find(x=>x.id==r[0]);r[12]=a&&a.shot?1:0});return o};
@@ -491,8 +533,8 @@ set('imc',find(/\b(imc|bmi)\b/));
 set('fat',find(/gordura corporal|body ?fat/,/sem gordura|fat.?free|subcut|mass|weight/));
 set('mus',find(/^massa muscular|da massa muscular\s?\(kg|^muscle (mass|weight)/,/esquel|skeletal|%/));
 return out}
-window.parseBody=parseBody;window.prepImg=f=>prep(f);
-async function prep(f){const bm=await createImageBitmap(f),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;const x=c.getContext('2d');x.drawImage(bm,0,0);
+window.parseBody=parseBody;window.prepImg=(f,k)=>prep(f,k);
+async function prep(f,k=1){const bm=await createImageBitmap(f),c=document.createElement('canvas');c.width=bm.width*k;c.height=bm.height*k;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(bm,0,0,c.width,c.height);
 const d=x.getImageData(0,0,c.width,c.height),p=d.data;let s=0;for(let i=0;i<p.length;i+=4){p[i]=p[i+1]=p[i+2]=(p[i]+p[i+1]+p[i+2])/3;s+=p[i]}
 if(s/(p.length/4)<110)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];x.putImageData(d,0,0);return c}
 window.bodyShots=async files=>{if(!files.length)return;F={date:F.date};busy=true;MSG='Lendo… (pode levar um minuto)';go();
