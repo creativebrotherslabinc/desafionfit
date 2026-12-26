@@ -471,7 +471,8 @@ load().then(d=>{db=d;ensureU();S?start():gate()});
 const K=[['w','Peso','kg',30,300],['imc','IMC','',10,80],['fat','Gordura corporal','%',2,75],['mus','Massa muscular','kg',10,150]];
 const COL={'fc-pulinho':'#ff6b2c','fc-petro':'#2ecc71','fc-paigordao':'#4da3ff'};
 const today=()=>new Date().toLocaleDateString('en-CA');
-let F={date:today()},ROWS=[],MSG='',ERR='',loaded=false,busy=false;
+let F={date:today()},ROWS=[],MSG='',ERR='',loaded=false,busy=false,SEL='';
+window.bodySel=v=>{SEL=v;go()};
 function parseBody(words){
 const W=words.map(w=>({t:w.text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),...w.bbox})).filter(w=>w.t.trim());
 if(!W.length)return{};
@@ -502,6 +503,7 @@ catch(e){MSG='Não consegui ler a imagem. Digite os números.'}busy=false;go();
 const got=K.filter(k=>F[k[0]]!=null);if(got.length&&confirm('Salvar estes dados de '+br(F.date)+'?\n'+got.map(k=>k[1]+': '+f1(F[k[0]])+' '+k[2]).join('\n')))await bodySave()};
 window.bodySet=(k,v)=>{F[k]=k=='date'?v:v===''?null:+v.replace(',','.')};
 async function pull(){try{ROWS=await fcApi('/rest/v1/body?select=*&order=date.asc');ERR=''}catch(e){ERR=e.status==404?'Falta criar a tabela no Supabase (arquivo corpo.sql).':'Sem conexão com o banco: '+e.message}loaded=true;if(view=='body'||view=='imp')go()}
+document.addEventListener('click',e=>{const b=e.target.closest('#nav button');if(b&&b.textContent.trim()=='Corpo'&&fcMe())pull()});
 window.bodySave=async()=>{const me=fcMe();if(!me)return;
 if(!F.date||F.date>today()){alert('Data inválida.');return}
 if(K.every(k=>F[k[0]]==null)){alert('Nenhum dado para salvar.');return}
@@ -509,15 +511,15 @@ for(const[k,l,,a,b]of K)if(F[k]!=null&&!(F[k]>=a&&F[k]<=b)){alert(l+': valor for
 try{await fcApi('/rest/v1/body?on_conflict=slot,date',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:JSON.stringify({slot:me,date:F.date,...Object.fromEntries(K.filter(k=>F[k[0]]!=null).map(k=>[k[0],F[k[0]]]))})});F={date:today()};MSG='Salvo.';await pull()}catch(e){alert('Não foi salvo: '+e.message)}};
 window.bodyDel=async(d)=>{if(!confirm('Apagar sua medição de '+br(d)+'?'))return;try{await fcApi('/rest/v1/body?slot=eq.'+fcMe()+'&date=eq.'+d,{method:'DELETE'});await pull()}catch(e){alert('Não foi apagado: '+e.message)}};
 const br=d=>d.split('-').reverse().join('/'),f1=v=>v==null?'–':(+v).toLocaleString('pt-BR',{maximumFractionDigits:2});
-function line([k,l,u]){const R=ROWS.filter(r=>r[k]!=null);if(!R.length)return'';
+function line([k,l,u]){const R=ROWS.filter(r=>r[k]!=null&&(!SEL||r.slot==SEL));if(!R.length)return'';
 const T=R.map(r=>+new Date(r.date)),V_=R.map(r=>+r[k]),t0=Math.min(...T),t1=Math.max(...T),a=Math.min(...V_)-1,b=Math.max(...V_)+1,X=d=>t1==t0?180:40+(+new Date(d)-t0)/(t1-t0)*290,Y=v=>140-(v-a)/(b-a)*125;
 const s=db.P.map(p=>{const m=R.filter(r=>r.slot==p.id),c=COL[p.u]||'#fff';return`<polyline fill=none stroke=${c} stroke-width=2.5 points="${m.map(r=>X(r.date)+','+Y(r[k])).join(' ')}"/>`+m.map(r=>`<circle cx=${X(r.date)} cy=${Y(r[k])} r=4 fill=${c}><title>${h(p.name)} ${br(r.date)}: ${f1(r[k])}</title></circle>`).join('')}).join('');
 const last=db.P.map(p=>{const m=R.filter(r=>r.slot==p.id);if(!m.length)return'';const z=m[m.length-1],d=Math.round((z[k]-m[0][k])*100)/100;return`<div style="color:${COL[p.u]||'#fff'}">● <b>${h(p.name)}</b> ${f1(z[k])} ${u} <span class=mut>(${d>0?'+':''}${f1(d)} desde ${br(m[0].date)})</span></div>`}).join('');
 return`<div class=card><h2>${l}${u?' ('+u+')':''}</h2><svg viewBox="0 0 340 160" width="100%"><g fill="#8b97b3" font-size=11><text x=0 y=18>${f1(Math.round(b))}</text><text x=0 y=142>${f1(Math.round(a))}</text><text x=40 y=157>${br(R[0].date)}</text><text x=330 y=157 text-anchor=end>${br(R[R.length-1].date)}</text></g>${s}</svg>${last}</div>`}
 const form=()=>`<div class=card><h2>Dados corporais</h2><p class=mut>Envie uma captura do app da sua balança. Todos os jogadores verão estes dados.</p><label class=b style="display:inline-block;background:var(--o);color:#fff;padding:11px 16px;border-radius:12px;font-weight:700;margin:0;cursor:pointer">Enviar dados da balança<input type=file accept="image/*" hidden ${busy?'disabled':''} onchange="bodyShots([...this.files])"></label><p role=status>${h(MSG)}</p><details><summary>Corrigir ou digitar</summary><label>Data da medição</label><input type=date value="${F.date}" max="${today()}" onchange="bodySet('date',this.value)">${K.map(([k,l,u])=>`<label>${l}${u?' ('+u+')':''}</label><input inputmode=decimal value="${F[k]??''}" oninput="bodySet('${k}',this.value)">`).join('')}<br><br><button class="b wide" onclick="bodySave()">Salvar</button></details></div>`;
 const imp0=V.imp;V.imp=()=>imp0().replace('<h1>Adicionar treino</h1>','<h1>Enviar</h1>')+(ERR?`<div class=warn>${h(ERR)}</div>`:'')+form();
-V.body=()=>{if(!loaded){loaded=true;pull()}const me=fcMe(),mine=ROWS.filter(r=>r.slot==me).reverse();
-return`<h1>Corpo</h1>${ERR?`<div class=warn>${h(ERR)}</div>`:''}<button class="b wide" onclick="go('imp')">Enviar dados corporais</button><br><br>${K.map(line).join('')}${mine.length?`<div class="card sc"><h2>Minhas medições</h2><table><tr><th>Data<th>Peso<th>IMC<th>Gord. %<th>Músc. kg<th>${mine.map(r=>`<tr><td>${br(r.date)}<td>${f1(r.w)}<td>${f1(r.imc)}<td>${f1(r.fat)}<td>${f1(r.mus)}<td><button class="b d" onclick="bodyDel('${r.date}')">Apagar</button>`).join('')}</table></div>`:''}`};
+V.body=()=>{if(!loaded){loaded=true;pull()}const me=fcMe(),list=ROWS.filter(r=>!SEL||r.slot==SEL).slice().reverse(),nm=r=>(db.P.find(p=>p.id==r.slot)||{name:r.slot}).name;
+return`<h1>Corpo</h1>${ERR?`<div class=warn>${h(ERR)}</div>`:''}<button class="b wide" onclick="go('imp')">Enviar dados corporais</button><br><br><div class=card><label>Mostrar</label><select aria-label="Mostrar jogadores" onchange="bodySel(this.value)"><option value="">Todos os jogadores</option>${db.P.map(p=>`<option value="${p.id}" ${SEL==p.id?'selected':''}>${h(p.name)}</option>`).join('')}</select></div>${K.map(line).join('')||'<p class=mut>Sem medições ainda.</p>'}${list.length?`<div class="card sc"><h2>Medições</h2><table><tr><th>Jogador<th>Data<th>Peso<th>IMC<th>Gord. %<th>Músc. kg<th>${list.map(r=>`<tr><td>${h(nm(r))}<td>${br(r.date)}<td>${f1(r.w)}<td>${f1(r.imc)}<td>${f1(r.fat)}<td>${f1(r.mus)}<td>${r.slot==me?`<button class="b d" onclick="bodyDel('${r.date}')">Apagar</button>`:''}`).join('')}</table></div>`:''}`};
 NAV.splice(NAV.findIndex(n=>n[0]=='imp')+1,0,['body','Corpo']);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&fcMe())pull()});
 })();
